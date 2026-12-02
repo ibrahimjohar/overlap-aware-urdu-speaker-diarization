@@ -26,7 +26,23 @@ def load_inference():
         model = Model.from_pretrained(EMB_MODEL, token=HF_TOKEN)
     except TypeError:
         model = Model.from_pretrained(EMB_MODEL, use_auth_token=HF_TOKEN)
-    return Inference(model, window="whole")
+    import torch
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("embedding device:", device)
+    return Inference(model, window="whole", device=device)
+
+
+def embed(inference, wav_path, a, b):
+    """Embed seconds a..b of a WAV. Audio is read with soundfile and passed in memory,
+    because pyannote's own file reader (torchcodec) needs FFmpeg DLLs that are not installed."""
+    import soundfile as sf
+    import torch
+    with sf.SoundFile(wav_path) as f:
+        sr = f.samplerate
+        f.seek(int(a * sr))
+        x = f.read(int((b - a) * sr), dtype="float32", always_2d=True)
+    wav = torch.from_numpy(x.T.copy())                  # (channel, time)
+    return np.asarray(inference({"waveform": wav, "sample_rate": sr})).reshape(-1)
 
 
 def clean_turns(segs, spk, s0, e0):
@@ -63,7 +79,7 @@ def main():
             for a, b in turns:
                 if got >= 30:
                     break
-                parts.append(np.asarray(inference.crop(r["wav_path"], Segment(a, b))).reshape(-1))
+                parts.append(embed(inference, r["wav_path"], a, b))
                 got += b - a
             if parts:
                 v = np.mean(parts, axis=0)

@@ -15,6 +15,7 @@ Usage (from the sourcing folder, venv active)
   python whisper_bulk.py --dry-run                 plan only, no GPU
   python whisper_bulk.py --stop-after-min 200      real run, stops cleanly
 """
+
 import argparse
 import csv
 import glob
@@ -30,14 +31,25 @@ import numpy as np
 
 CORPUS = Path(r"D:\Overlap-Urdu FYP - Development\FYP-data\main\corpus")
 ELIGIBLE = {"main_overlap", "secondary_overlap", "diversity", "release_anchor"}
-CHUNK = 300          # seconds per excerpt
-MARGIN = 120         # seconds skipped at the start and end of each video
-MIN_SPEECH = 0.6     # a chunk must be at least 60% speech
-TOP_SHARE = 0.7      # share of chunks taken by highest overlap
-GROUPS = ["triple", "tamasha", "other"]   # priority order
-INDEX_FIELDS = ["excerpt_id", "group", "video_id", "start", "end",
-                "overlap_frac", "speech_frac", "words", "mean_prob",
-                "audio_sec", "run_sec", "status"]
+CHUNK = 300  # seconds per excerpt
+MARGIN = 120  # seconds skipped at the start and end of each video
+MIN_SPEECH = 0.6  # a chunk must be at least 60% speech
+TOP_SHARE = 0.7  # share of chunks taken by highest overlap
+GROUPS = ["triple", "tamasha", "other"]  # priority order
+INDEX_FIELDS = [
+    "excerpt_id",
+    "group",
+    "video_id",
+    "start",
+    "end",
+    "overlap_frac",
+    "speech_frac",
+    "words",
+    "mean_prob",
+    "audio_sec",
+    "run_sec",
+    "status",
+]
 WORD_FIELDS = ["excerpt_id", "start", "end", "word", "prob", "speaker"]
 
 
@@ -70,13 +82,19 @@ def load_videos(corpus):
         ch = pick_col(fields, "channel", "channel_title", "channel_name", "uploader")
         ct = pick_col(fields, "title")
         if not cv or not cc:
-            sys.exit(f"Cannot find video id / category columns in {files[-1]}: {fields}")
+            sys.exit(
+                f"Cannot find video id / category columns in {files[-1]}: {fields}"
+            )
         out = []
         for r in rd:
             if (r.get(cc) or "").strip() not in ELIGIBLE:
                 continue
-            out.append((r[cv].strip(),
-                        group_of(r.get(ch, "") if ch else "", r.get(ct, "") if ct else "")))
+            out.append(
+                (
+                    r[cv].strip(),
+                    group_of(r.get(ch, "") if ch else "", r.get(ct, "") if ct else ""),
+                )
+            )
     return out
 
 
@@ -112,7 +130,9 @@ def load_test_windows(corpus):
     if path.exists():
         with open(path, newline="", encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
-                res.setdefault(r["video_id"], []).append((float(r["start"]), float(r["end"])))
+                res.setdefault(r["video_id"], []).append(
+                    (float(r["start"]), float(r["end"]))
+                )
     return res
 
 
@@ -138,8 +158,16 @@ def plan_chunks(corpus, hours, seed):
             of = ov / sp if sp else 0.0
             hit = any(t < te and t + CHUNK > ts for ts, te in tests.get(vid, []))
             if sf >= MIN_SPEECH and not hit:
-                cands.append({"video_id": vid, "group": grp, "start": t,
-                              "end": t + CHUNK, "speech_frac": sf, "overlap_frac": of})
+                cands.append(
+                    {
+                        "video_id": vid,
+                        "group": grp,
+                        "start": t,
+                        "end": t + CHUNK,
+                        "speech_frac": sf,
+                        "overlap_frac": of,
+                    }
+                )
             t += CHUNK
         if cands:
             per_group[grp].append((vid, cands))
@@ -161,7 +189,9 @@ def plan_chunks(corpus, hours, seed):
                 c["rank"] = rank
                 c["excerpt_id"] = f"{vid}_{int(c['start']):05d}"
                 chosen.append(c)
-    chosen.sort(key=lambda c: (GROUPS.index(c["group"]), c["rank"], c["video_id"], c["start"]))
+    chosen.sort(
+        key=lambda c: (GROUPS.index(c["group"]), c["rank"], c["video_id"], c["start"])
+    )
     return chosen
 
 
@@ -192,7 +222,7 @@ def read_audio(path, start, end):
 def load_done(index_path):
     done = set()
     if index_path.exists():
-        with open(index_path, newline="", encoding="utf-8") as f:
+        with open(index_path, newline="", encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
                 if r.get("status") == "ok":
                     done.add(r["excerpt_id"])
@@ -216,8 +246,12 @@ def main():
     ap.add_argument("--other-h", type=float, default=8.0)
     ap.add_argument("--beam", type=int, default=5)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--stop-after-min", type=float, default=0.0,
-                    help="stop cleanly after this many minutes (0 = no limit)")
+    ap.add_argument(
+        "--stop-after-min",
+        type=float,
+        default=0.0,
+        help="stop cleanly after this many minutes (0 = no limit)",
+    )
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -236,17 +270,22 @@ def main():
         h = len(cs) * CHUNK / 3600
         total += h
         mo = sum(c["overlap_frac"] for c in cs) / len(cs) if cs else 0.0
-        print(f"  {g:8s} {len(cs):4d} excerpts  {vids:3d} videos  {h:5.1f} h audio  mean overlap {mo:.2f}")
+        print(
+            f"  {g:8s} {len(cs):4d} excerpts  {vids:3d} videos  {h:5.1f} h audio  mean overlap {mo:.2f}"
+        )
     left = [c for c in chosen if c["excerpt_id"] not in done]
     left_h = len(left) * CHUNK / 3600
     print(f"  total    {len(chosen):4d} excerpts  {total:5.1f} h audio")
-    print(f"  already done: {len(chosen) - len(left)}   remaining: {len(left)} ({left_h:.1f} h audio, "
-          f"about {left_h / 4.3:.1f} GPU hours at 4.3x real time)")
+    print(
+        f"  already done: {len(chosen) - len(left)}   remaining: {len(left)} ({left_h:.1f} h audio, "
+        f"about {left_h / 4.3:.1f} GPU hours at 4.3x real time)"
+    )
     if args.dry_run:
         return
 
     # GPU libraries: make the CUDA DLLs inside torch\lib visible to this script
     import torch
+
     lib = os.path.join(os.path.dirname(torch.__file__), "lib")
     os.environ["PATH"] = lib + os.pathsep + os.environ.get("PATH", "")
     from faster_whisper import WhisperModel
@@ -260,7 +299,9 @@ def main():
     n_done = 0
     for i, c in enumerate(left, 1):
         if args.stop_after_min and (time.time() - t_start) / 60 >= args.stop_after_min:
-            print(f"\nStopping: reached {args.stop_after_min} minutes. Run the same command to resume.")
+            print(
+                f"\nStopping: reached {args.stop_after_min} minutes. Run the same command to resume."
+            )
             break
         vid = c["video_id"]
         segs_all = read_rttm(corpus / "machine_rttm" / f"{vid}.rttm")
@@ -269,34 +310,63 @@ def main():
         t0 = time.time()
         rows = []
         probs = []
-        seg_iter, _ = model.transcribe(audio, language="ur", word_timestamps=True,
-                                       vad_filter=False, condition_on_previous_text=False,
-                                       beam_size=args.beam)
+        seg_iter, _ = model.transcribe(
+            audio,
+            language="ur",
+            word_timestamps=True,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            beam_size=args.beam,
+        )
         for seg in seg_iter:
             for w in seg.words or []:
                 ws, we = c["start"] + w.start, c["start"] + w.end
-                rows.append({"excerpt_id": c["excerpt_id"], "start": round(ws, 2),
-                             "end": round(we, 2), "word": w.word.strip(),
-                             "prob": round(w.probability, 3),
-                             "speaker": speaker_for(ws, we, segs)})
+                rows.append(
+                    {
+                        "excerpt_id": c["excerpt_id"],
+                        "start": round(ws, 2),
+                        "end": round(we, 2),
+                        "word": w.word.strip(),
+                        "prob": round(w.probability, 3),
+                        "speaker": speaker_for(ws, we, segs),
+                    }
+                )
                 probs.append(w.probability)
         dt = time.time() - t0
         append_rows(out_dir / f"{vid}_words.csv", WORD_FIELDS, rows)
-        append_rows(index_path, INDEX_FIELDS, [{
-            "excerpt_id": c["excerpt_id"], "group": c["group"], "video_id": vid,
-            "start": c["start"], "end": c["end"],
-            "overlap_frac": round(c["overlap_frac"], 3), "speech_frac": round(c["speech_frac"], 3),
-            "words": len(rows), "mean_prob": round(sum(probs) / len(probs), 3) if probs else 0,
-            "audio_sec": CHUNK, "run_sec": round(dt, 1), "status": "ok"}])
+        append_rows(
+            index_path,
+            INDEX_FIELDS,
+            [
+                {
+                    "excerpt_id": c["excerpt_id"],
+                    "group": c["group"],
+                    "video_id": vid,
+                    "start": c["start"],
+                    "end": c["end"],
+                    "overlap_frac": round(c["overlap_frac"], 3),
+                    "speech_frac": round(c["speech_frac"], 3),
+                    "words": len(rows),
+                    "mean_prob": round(sum(probs) / len(probs), 3) if probs else 0,
+                    "audio_sec": CHUNK,
+                    "run_sec": round(dt, 1),
+                    "status": "ok",
+                }
+            ],
+        )
         audio_total += CHUNK
         run_total += dt
         n_done += 1
-        print(f"[{i}/{len(left)}] {c['group']:7s} {c['excerpt_id']}  ovl {c['overlap_frac']:.2f}  "
-              f"{len(rows)} words  {dt:.0f}s ({CHUNK / dt:.1f}x)")
+        print(
+            f"[{i}/{len(left)}] {c['group']:7s} {c['excerpt_id']}  ovl {c['overlap_frac']:.2f}  "
+            f"{len(rows)} words  {dt:.0f}s ({CHUNK / dt:.1f}x)"
+        )
 
     if n_done:
-        print(f"\nThis run: {n_done} excerpts, {audio_total / 3600:.2f} h audio in "
-              f"{run_total / 3600:.2f} h ({audio_total / run_total:.1f}x real time).")
+        print(
+            f"\nThis run: {n_done} excerpts, {audio_total / 3600:.2f} h audio in "
+            f"{run_total / 3600:.2f} h ({audio_total / run_total:.1f}x real time)."
+        )
         print(f"Still remaining: {len(left) - n_done}")
 
 
