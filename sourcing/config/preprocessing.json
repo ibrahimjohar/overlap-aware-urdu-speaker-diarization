@@ -1,0 +1,131 @@
+{
+  "_about": "Every processing setting used to build the FYP-I dataset (v0.1, December 2026). Documented in docs/preprocessing_rules.md. Keep in step with the scripts named here.",
+  "audio": {
+    "working_format": "WAV, 16 kHz, mono, 16-bit PCM (audio_wav16k), converted from the original download (audio_raw, untouched)",
+    "excerpt_length_s": 300,
+    "excerpt_margin_s": 120,
+    "test_window_length_s": 60,
+    "test_window_step_s": 30,
+    "test_window_margin_s": 120,
+    "script": "s05_download.py (conversion), whisper_bulk.py (excerpts), pick_test_windows.py (test windows)"
+  },
+  "machine_speaker_labels": {
+    "model": "pyannote/speaker-diarization-community-1",
+    "library": "pyannote.audio (version in the main .venv on 2 Dec 2026: 4.0.7; version at screening time not recorded)",
+    "applied_to": "full videos (probe stage, then full stage)",
+    "overlap_fraction": "overlapped speech time / speech time",
+    "script": "s06_auto_screen.py"
+  },
+  "excerpt_selection": {
+    "min_speech_fraction": 0.6,
+    "share_top_overlap": 0.7,
+    "share_random": 0.3,
+    "hour_budget": {
+      "triple": 8,
+      "tamasha": 12,
+      "other": 8
+    },
+    "min_excerpts_per_video": 1,
+    "exclude_chunks_touching_test_windows": true,
+    "seed": 7,
+    "script": "whisper_bulk.py",
+    "frame_for_overlap_stats_s": 0.1
+  },
+  "test_window_selection": {
+    "count": 54,
+    "quota": {
+      "tamasha": 22,
+      "triple": 16,
+      "other": 16
+    },
+    "min_speech_fraction": 0.7,
+    "max_machine_overlap": 0.75,
+    "share_top_overlap": 0.7,
+    "max_top_windows_per_video": 2,
+    "max_random_windows_per_video": 3,
+    "shared_windows": 15,
+    "script": "pick_test_windows.py, make_assignments.py"
+  },
+  "automatic_transcription": {
+    "model": "Whisper large-v3 (faster-whisper, CTranslate2, float16, CUDA)",
+    "language": "ur",
+    "beam_size": 5,
+    "vad_filter": false,
+    "condition_on_previous_text": false,
+    "word_timestamps": true,
+    "word_to_speaker": "machine speaker with the largest time overlap; else nearest speaker within 1.0 s; else UNKNOWN",
+    "script": "whisper_bulk.py, whisper_draft_clips.py"
+  },
+  "turns_and_confidence_flags": {
+    "turn_gap_s": 1.5,
+    "unknown_speaker_nearest_within_s": 1.0,
+    "low_confidence_rule": "mean word probability of the turn < 0.7",
+    "low_confidence_threshold": 0.7,
+    "script": "rebuild_drafts.py (test windows), flag_bulk_transcripts.py (bulk excerpts)"
+  },
+  "second_diarizer": {
+    "model": "nvidia/diar_streaming_sortformer_4spk-v2.1",
+    "library": "NeMo 3.0.0",
+    "max_speakers": 4,
+    "streaming_settings": {
+      "chunk_len": 340,
+      "chunk_right_context": 40,
+      "fifo_len": 40,
+      "spkcache_update_period": 300
+    },
+    "postprocessing": "NeMo default (no YAML)",
+    "applied_to": "54 test windows",
+    "script": "sortformer_test_windows.py"
+  },
+  "splits": {
+    "rules": [
+      "Triple Trouble Podcast -> test (out-of-domain)",
+      "videos supplying a verified window -> test",
+      "Tamasha: whole episodes, about 10% of hours -> dev, rest train",
+      "other channels: whole channels, about 10% of hours -> dev, rest train; channels with a verified video never dev"
+    ],
+    "dev_share": 0.1,
+    "seed": 2026,
+    "script": "assign_splits_custom.py"
+  },
+  "speaker_leakage_check": {
+    "embedding_model": "pyannote/wespeaker-voxceleb-resnet34-LM",
+    "speech_per_speaker_s": 30,
+    "min_clean_turn_s": 1.5,
+    "similarity": "cosine",
+    "listing_threshold": 0.55,
+    "review_threshold": 0.7,
+    "script": "s10_speaker_link.py"
+  },
+  "text_normalization_for_scoring": {
+    "unicode": "NFC",
+    "remove_tags": [
+      "[LOW CONFIDENCE]",
+      "<unclear>",
+      "any [...] or <...>"
+    ],
+    "letter_map": {
+      "ك": "ک",
+      "ي": "ی",
+      "ى": "ی",
+      "ه": "ہ",
+      "ة": "ۃ"
+    },
+    "remove": "diacritics U+064B-U+0652, U+0656-U+065F, U+0670; tatweel U+0640; zero-width U+200B-U+200D, U+FEFF",
+    "digits": "Urdu and Arabic-Indic digits -> ASCII digits",
+    "punctuation": "Urdu and Latin punctuation -> space",
+    "latin_case": "lower",
+    "script": "urdu_text.py (used by score.py)"
+  },
+  "scoring": {
+    "diarization": "pyannote.metrics DiarizationErrorRate and JaccardErrorRate, collar 0, overlap scored; also restricted to reference overlap and non-overlap regions",
+    "transcripts": "WER (turns joined in time order) and cpWER (concatenated minimum-permutation, speaker-attributed)",
+    "overlap_bins": [
+      "0-10%",
+      "10-30%",
+      "30-60%",
+      ">60%"
+    ],
+    "script": "score.py"
+  }
+}
